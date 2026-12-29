@@ -147,6 +147,18 @@ test("a missing key and a broken file give an error without the content of the f
   assert.doesNotMatch(stderr, /secret-value/u);
 });
 
+test("the texts show the name that another program gave", async () => {
+  process.env.WEBSEARCH_COMMAND = "hc websearch";
+  try {
+    const { stdout } = await run(["--help"]);
+    assert.match(stdout, /hc websearch images/u);
+    assert.doesNotMatch(stdout, /websearch-axi/u);
+    assert.match((await run(["images"])).stderr, /^hc websearch: /u);
+  } finally {
+    delete process.env.WEBSEARCH_COMMAND;
+  }
+});
+
 test("a wrong call gives the exit code 2 and sends nothing", async () => {
   for (const args of [
     ["pi", "--limit", "0"],

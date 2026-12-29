@@ -3,11 +3,14 @@ import { loadConfig } from "./config.ts";
 import { withPublicImage } from "./public-image.ts";
 import { type Image, type Page, searchImages, searchWeb, similarImages } from "./serper.ts";
 
+/** A program that brings this one can give it a name of its own. The texts show it, so that an agent can copy them. */
+const NAME = process.env.WEBSEARCH_COMMAND || "websearch-axi";
+
 const HELP = `Search the web with Google through Serper.
 
-  websearch-axi "words"                 pages: title, address, date and a part of the text
-  websearch-axi images "words"          pictures: address, size, title and the page that shows it
-  websearch-axi images --like IMAGE     pictures that look like an address or a local file
+  ${NAME} "words"                 pages: title, address, date and a part of the text
+  ${NAME} images "words"          pictures: address, size, title and the page that shows it
+  ${NAME} images --like IMAGE     pictures that look like an address or a local file
 
   --limit N   number of results, up to 100 (pages: 10, pictures: 30)
   --json      the results as JSON
@@ -83,7 +86,7 @@ async function run(): Promise<string> {
 try {
   process.stdout.write(await run());
 } catch (error) {
-  console.error(`websearch-axi: ${error instanceof Error ? error.message : String(error)}`);
-  if (error instanceof UsageError) console.error("See websearch-axi --help.");
+  console.error(`${NAME}: ${error instanceof Error ? error.message : String(error)}`);
+  if (error instanceof UsageError) console.error(`See ${NAME} --help.`);
   process.exitCode = error instanceof UsageError ? 2 : 1;
 }
