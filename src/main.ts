@@ -1,12 +1,14 @@
 import { parseArgs } from "node:util";
-import { loadConfig } from "./config.ts";
+import { type Config, loadConfig, type Source } from "./config.ts";
 import { withPublicImage } from "./public-image.ts";
-import { type Image, type Page, searchImages, searchWeb, similarImages } from "./serper.ts";
+import type { Image, Page } from "./results.ts";
+import { SERVICES } from "./services/index.ts";
+import type { Service } from "./services/service.ts";
 
 /** A program that brings this one can give it a name of its own. The texts show it, so that an agent can copy them. */
 const NAME = process.env.WEBSEARCH_COMMAND || "websearch-axi";
 
-const HELP = `Search the web with Google through Serper.
+const HELP = `Search the web.
 
   ${NAME} "words"                 pages: title, address, date and a part of the text
   ${NAME} images "words"          pictures: address, size, title and the page that shows it
@@ -53,6 +55,22 @@ function readLimit(value: string | undefined, usual: number): number {
   return limit;
 }
 
+/** Not each service has pictures. Then another one that has a key does this search. */
+function sourceWith<Search extends "searchImages" | "similarImages">(
+  { sources }: Config,
+  search: Search,
+): Source & { service: Required<Pick<Service, Search>> } {
+  const able = (source: Source): source is ReturnType<typeof sourceWith<Search>> =>
+    source.service[search] !== undefined;
+  const source = sources.find(able);
+  if (source) return source;
+  const names = SERVICES.filter((service) => service[search]).map(({ name }) => name);
+  const kind = search === "searchImages" ? "pictures" : "pictures that look alike";
+  throw new Error(
+    `${sources[0].service.name} does not find ${kind}. It needs a key for ${names.join(" or ")}.`,
+  );
+}
+
 async function run(): Promise<string> {
   const { values, positionals } = readArguments();
   if (values.help || (positionals.length === 0 && values.like === undefined)) return HELP;
@@ -71,15 +89,21 @@ async function run(): Promise<string> {
     if (values.json) return `${JSON.stringify(results, null, 2)}\n`;
     return results.length ? `${results.map(asText).join("\n\n")}\n` : "No results.\n";
   };
-  if (!forImages) return print(await searchWeb(config, query, limit), pageText);
-  const found = like
-    ? await withPublicImage(
-        like,
-        config.catboxUserhash,
-        (url) => similarImages(config, url, limit),
-        (message) => console.error(message),
-      )
-    : await searchImages(config, query, limit);
+  if (!forImages) {
+    const [{ service, access }] = config.sources;
+    return print(await service.searchWeb(access, query, limit), pageText);
+  }
+  if (!like) {
+    const { service, access } = sourceWith(config, "searchImages");
+    return print(await service.searchImages(access, query, limit), imageText);
+  }
+  const { service, access } = sourceWith(config, "similarImages");
+  const found = await withPublicImage(
+    like,
+    config.catboxUserhash,
+    (url) => service.similarImages(access, url, limit),
+    (message) => console.error(message),
+  );
   return print(found, imageText);
 }
 

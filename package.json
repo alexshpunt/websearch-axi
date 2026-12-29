@@ -1,11 +1,12 @@
 {
   "name": "@alexshpunt/websearch-axi",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Web and image search from the command line, for coding agents",
   "keywords": [
     "agent",
     "axi",
+    "brave",
     "cli",
     "search",
     "serper"

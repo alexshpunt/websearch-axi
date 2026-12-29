@@ -1,12 +1,19 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { isRecord, text } from "./values.ts";
+import { SERVICES } from "./services/index.ts";
+import type { Access, Service } from "./services/service.ts";
+import { isRecord, records, text } from "./values.ts";
+
+/** A service with a key. */
+export interface Source {
+  service: Service;
+  access: Access;
+}
 
 export interface Config {
-  apiKey: string;
-  /** The address of the Serper API without the name of the search. */
-  baseUrl: string;
+  /** The service that the user chose is the first one. The others help with the pictures. */
+  sources: [Source, ...Source[]];
   /** With the hash of a Catbox account, the uploaded copy of a picture can be deleted. */
   catboxUserhash?: string;
 }
@@ -35,23 +42,38 @@ function readConfig(file: string): Record<string, unknown> {
   return value;
 }
 
+export const keyVariable = ({ id }: Service) => `${id.toUpperCase()}_API_KEY`;
+
+/** A key of the environment has priority over the one in the file. */
 export function loadConfig(): Config {
   const file = configFile();
   const config = readConfig(file);
-  const providers = Array.isArray(config.providers) ? config.providers.filter(isRecord) : [];
-  const serper = providers.find(
-    (entry) => entry.provider === "serper" && entry.enabled !== false && text(entry.apiKey),
-  );
-  const apiKey = text(serper?.apiKey) ?? text(process.env.SERPER_API_KEY);
-  if (!apiKey)
+  const entries = records(config.providers).filter(({ enabled }) => enabled !== false);
+  const known = SERVICES.flatMap((service) => {
+    const place = entries.findIndex(({ provider }) => provider === service.id);
+    const entry = entries[place];
+    const apiKey = text(process.env[keyVariable(service)]) ?? text(entry?.apiKey);
+    if (!apiKey) return [];
+    const baseUrl = (text(entry?.baseUrl) ?? service.baseUrl).replace(/\/(search)?$/u, "");
+    // The file names the services in the order that the user wants.
+    return [{ service, access: { apiKey, baseUrl }, place: place < 0 ? entries.length : place }];
+  });
+  const chosen = text(process.env.WEBSEARCH_SERVICE) ?? text(config.service);
+  if (chosen && !known.some(({ service }) => service.id === chosen))
     throw new Error(
-      `No Serper key. Set SERPER_API_KEY, or write {"providers": [{"provider": "serper", "apiKey": "..."}]} to ${file}.`,
+      SERVICES.some(({ id }) => id === chosen)
+        ? `There is no key for the chosen service ${chosen}.`
+        : `There is no service ${chosen}. Choose one of ${SERVICES.map(({ id }) => id).join(", ")}.`,
     );
-  const baseUrl = text(serper?.baseUrl) ?? "https://google.serper.dev";
+  const [first, ...others] = known.sort(
+    (one, other) =>
+      Number(other.service.id === chosen) - Number(one.service.id === chosen) ||
+      one.place - other.place,
+  );
+  if (!first)
+    throw new Error(
+      `No key for a search service. Set one of ${SERVICES.map(keyVariable).join(", ")}, or write {"providers": [{"provider": "serper", "apiKey": "..."}]} to ${file}.`,
+    );
   const catboxUserhash = text(process.env.CATBOX_USERHASH) ?? text(config.catboxUserhash);
-  return {
-    apiKey,
-    baseUrl: baseUrl.replace(/\/(search)?$/u, ""),
-    ...(catboxUserhash && { catboxUserhash }),
-  };
+  return { sources: [first, ...others], ...(catboxUserhash && { catboxUserhash }) };
 }

@@ -9,6 +9,7 @@ import { after, before, beforeEach, test } from "node:test";
 
 type Answer = { status?: number; body: unknown };
 type Request = { path: string; key: string | undefined; body: Record<string, unknown> };
+type Entry = Record<string, unknown>;
 
 const command = path.join(import.meta.dirname, "..", "bin", "websearch-axi");
 const requests: Request[] = [];
@@ -18,8 +19,9 @@ let folder = "";
 const server = createServer(async (request, response) => {
   let body = "";
   for await (const part of request) body += part;
-  const key = request.headers["x-api-key"];
-  const received: Request = { path: request.url ?? "", key: String(key), body: JSON.parse(body) };
+  const { "x-api-key": plain, "x-subscription-token": token, authorization } = request.headers;
+  const key = String(plain ?? token ?? authorization);
+  const received: Request = { path: request.url ?? "", key, body: JSON.parse(body || "{}") };
   requests.push(received);
   const { status = 200, body: result } = answer(received);
   response.writeHead(status, { "Content-Type": "application/json" });
@@ -29,25 +31,33 @@ const server = createServer(async (request, response) => {
 before(async () => {
   folder = await mkdtemp(path.join(tmpdir(), "websearch-axi-"));
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  await writeConfig({ provider: "serper", apiKey: "file-key" });
 });
 after(async () => {
   server.close();
   await rm(folder, { recursive: true, force: true });
 });
-beforeEach(() => {
+beforeEach(async () => {
   requests.length = 0;
+  await writeConfig({ provider: "serper", apiKey: "file-key" });
 });
 
-function writeConfig(entry: Record<string, unknown>): Promise<void> {
+function writeConfig(...entries: Entry[]): Promise<void> {
   const { port } = server.address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${port}/search`;
-  const content = JSON.stringify({ providers: [{ baseUrl, ...entry }] });
+  const content = JSON.stringify({ providers: entries.map((entry) => ({ baseUrl, ...entry })) });
   return writeFile(path.join(folder, "websearch.json"), content);
 }
 
-function run(args: string[], config = path.join(folder, "websearch.json")) {
-  const env = { ...process.env, WEBSEARCH_CONFIG: config, SERPER_API_KEY: "" };
+const NO_KEYS = Object.fromEntries(
+  ["SERPER", "BRAVE", "TAVILY", "EXA", "PARALLEL"].map((name) => [`${name}_API_KEY`, ""]),
+);
+
+function run(
+  args: string[],
+  config = path.join(folder, "websearch.json"),
+  more: Record<string, string> = {},
+) {
+  const env = { ...process.env, WEBSEARCH_CONFIG: config, ...NO_KEYS, ...more };
   return new Promise<{ code: number; stdout: string; stderr: string }>((done) => {
     execFile(process.execPath, [command, ...args], { env }, (error, stdout, stderr) => {
       done({ code: error ? Number(error.code) : 0, stdout, stderr });
@@ -168,4 +178,104 @@ test("a wrong call gives the exit code 2 and sends nothing", async () => {
   ])
     assert.equal((await run(args)).code, 2, args.join(" "));
   assert.equal(requests.length, 0);
+});
+
+const config = () => path.join(folder, "websearch.json");
+const url = "https://example.com/1";
+const FOUND = { title: "One", url, snippet: "Some text", date: "2026-11-06" };
+const OTHERS: { id: string; path: RegExp; key: string; body: unknown }[] = [
+  {
+    id: "brave",
+    path: /^\/web\/search\?q=pi&/u,
+    key: "own",
+    body: {
+      web: {
+        results: [{ title: "One", url, description: "Some text", page_age: "2026-11-06T12:28:05" }],
+      },
+    },
+  },
+  {
+    id: "tavily",
+    path: /^\/search$/u,
+    key: "Bearer own",
+    body: { results: [{ title: "One", url, content: "Some\ntext", published_date: "2026-11-06" }] },
+  },
+  {
+    id: "exa",
+    path: /^\/search$/u,
+    key: "own",
+    body: {
+      results: [
+        { title: "One", url, highlights: ["Some text"], publishedDate: "2026-11-06T00:00:00Z" },
+      ],
+    },
+  },
+  {
+    id: "parallel",
+    path: /^\/v1\/search$/u,
+    key: "own",
+    body: { results: [{ title: "One", url, excerpts: ["Some text"], publish_date: "2026-11-06" }] },
+  },
+];
+
+for (const { id, path: place, key, body } of OTHERS)
+  test(`${id} gives its results in the same form`, async () => {
+    await writeConfig({ provider: id, apiKey: "own" });
+    answer = () => ({ body });
+    const { stdout, stderr } = await run(["pi", "--json", "--limit", "1"]);
+    assert.equal(stderr, "");
+    assert.deepEqual(JSON.parse(stdout), [FOUND]);
+    assert.match(requests[0]?.path ?? "", place);
+    assert.equal(requests[0]?.key, key);
+  });
+
+test("the texts of Brave come without the signs of HTML", async () => {
+  await writeConfig({ provider: "brave", apiKey: "own" });
+  const entry = { title: "A &amp; B", url, description: "project&#x27;s &#39;own&#39; &lt;b&gt;" };
+  answer = () => ({ body: { web: { results: [entry] } } });
+  const { stdout } = await run(["pi", "--limit", "1"]);
+  assert.equal(stdout, `A & B\n${url}\nproject's 'own' <b>\n`);
+});
+
+test("the environment chooses the service and has priority with its key", async () => {
+  await writeConfig({ provider: "serper", apiKey: "a" }, { provider: "exa", apiKey: "old" });
+  answer = () => ({ body: { results: [{ title: "One", url }] } });
+  await run(["pi"], config(), { WEBSEARCH_SERVICE: "exa", EXA_API_KEY: "new" });
+  assert.deepEqual(
+    requests.map(({ key }) => key),
+    ["new"],
+  );
+});
+
+test("a service without a key or without a name we know is an error", async () => {
+  for (const service of ["tavily", "other"]) {
+    const { code, stderr } = await run(["pi"], config(), { WEBSEARCH_SERVICE: service });
+    assert.equal(code, 1);
+    assert.match(stderr, new RegExp(service, "u"));
+  }
+  assert.equal(requests.length, 0);
+});
+
+test("pictures come from another service if the chosen one has none", async () => {
+  await writeConfig(
+    { provider: "exa", apiKey: "exa-key" },
+    { provider: "brave", apiKey: "brave-key" },
+  );
+  const properties = { url: "https://example.com/a.png", width: 20, height: 10 };
+  answer = () => ({ body: { results: [{ title: "Tower", url, properties }] } });
+  const { stdout } = await run(["images", "tower", "--json"]);
+  assert.deepEqual(JSON.parse(stdout), [
+    { title: "Tower", url: "https://example.com/a.png", page: url, size: "20x10" },
+  ]);
+  assert.equal(requests[0]?.key, "brave-key");
+  const alike = await run(["images", "--like", "https://example.com/a.png"]);
+  assert.equal(alike.code, 1);
+  assert.match(alike.stderr, /Serper/u);
+});
+
+test("the text of a page is not longer than some sentences", async () => {
+  await writeConfig({ provider: "parallel", apiKey: "own" });
+  answer = () => ({ body: { results: [{ title: "One", url, excerpts: ["word ".repeat(2000)] }] } });
+  const { stdout } = await run(["pi", "--json"]);
+  assert.ok(JSON.parse(stdout)[0].snippet.length <= 501);
 });
