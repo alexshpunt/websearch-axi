@@ -150,6 +150,11 @@ test("a missing key and a broken file give an error without the content of the f
   const missing = await run(["pi"], path.join(folder, "none.json"));
   assert.equal(missing.code, 1);
   assert.match(missing.stderr, /SERPER_API_KEY/u);
+  const place = { WEBSEARCH_KEY_HINT: "see the settings" };
+  assert.match(
+    (await run(["pi"], path.join(folder, "none.json"), place)).stderr,
+    /see the settings/u,
+  );
   const broken = path.join(folder, "broken.json");
   await writeFile(broken, '{"apiKey": secret-value');
   const { code, stderr } = await run(["pi"], broken);

@@ -53,7 +53,7 @@ websearch-axi images --like screenshot.png
 - With Serper, the operators of Google work in the words, such as `site:github.com` and `"exact words"`.
 - The exit code is 1 for a failed search and 2 for a wrong call.
 
-A program that brings this one can give it a name of its own in `WEBSEARCH_COMMAND`, such as `hc websearch`. The help and the errors show it.
+A program that brings this one can give it a name of its own in `WEBSEARCH_COMMAND`, such as `hc websearch`. The help and the errors show it. `WEBSEARCH_KEY_HINT` tells where the user adds a key there.
 
 Serper takes 1 credit for each 10 pages, 2 credits for each 100 pictures and 3 credits for a search by picture.
 

@@ -70,10 +70,13 @@ export function loadConfig(): Config {
       Number(other.service.id === chosen) - Number(one.service.id === chosen) ||
       one.place - other.place,
   );
-  if (!first)
-    throw new Error(
-      `No key for a search service. Set one of ${SERVICES.map(keyVariable).join(", ")}, or write {"providers": [{"provider": "serper", "apiKey": "..."}]} to ${file}.`,
-    );
+  if (!first) {
+    // A program that brings this one can have a place of its own for the keys.
+    const place =
+      text(process.env.WEBSEARCH_KEY_HINT) ??
+      `set one of ${SERVICES.map(keyVariable).join(", ")}, or write {"providers": [{"provider": "serper", "apiKey": "..."}]} to ${file}`;
+    throw new Error(`No key for a search service: ${place}.`);
+  }
   const catboxUserhash = text(process.env.CATBOX_USERHASH) ?? text(config.catboxUserhash);
   return { sources: [first, ...others], ...(catboxUserhash && { catboxUserhash }) };
 }
