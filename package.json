@@ -1,6 +1,6 @@
 {
   "name": "@alexshpunt/websearch-axi",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Web and image search from the command line, for coding agents",
   "keywords": [
