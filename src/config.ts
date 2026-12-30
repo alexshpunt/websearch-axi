@@ -33,7 +33,8 @@ function readConfig(file: string): Record<string, unknown> {
   }
   let value: unknown;
   try {
-    value = JSON.parse(content);
+    // Some editors on Windows put a byte order mark before the text.
+    value = JSON.parse(content.replace(/^\uFEFF/u, ""));
   } catch {
     // The message of JSON.parse can quote the file, and the file holds keys.
     throw new Error(`${file} is not valid JSON.`);

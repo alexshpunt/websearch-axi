@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -283,4 +283,13 @@ test("the text of a page is not longer than some sentences", async () => {
   answer = () => ({ body: { results: [{ title: "One", url, excerpts: ["word ".repeat(2000)] }] } });
   const { stdout } = await run(["pi", "--json"]);
   assert.ok(JSON.parse(stdout)[0].snippet.length <= 501);
+});
+
+test("a file with a byte order mark works, as an editor on Windows writes it", async () => {
+  const file = path.join(folder, "мои ключи.json");
+  await writeFile(file, `\uFEFF${await readFile(path.join(folder, "websearch.json"), "utf8")}`);
+  answer = page;
+  const { code, stderr } = await run(["погода", "--limit", "1"], file);
+  assert.equal(code, 0, stderr);
+  assert.equal(requests[0]?.body.q, "погода");
 });
