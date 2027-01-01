@@ -163,12 +163,12 @@ test("a missing key and a broken file give an error without the content of the f
 });
 
 test("the texts show the name that another program gave", async () => {
-  process.env.WEBSEARCH_COMMAND = "hc websearch";
+  process.env.WEBSEARCH_COMMAND = "circus websearch";
   try {
     const { stdout } = await run(["--help"]);
-    assert.match(stdout, /hc websearch images/u);
+    assert.match(stdout, /circus websearch images/u);
     assert.doesNotMatch(stdout, /websearch-axi/u);
-    assert.match((await run(["images"])).stderr, /^hc websearch: /u);
+    assert.match((await run(["images"])).stderr, /^circus websearch: /u);
   } finally {
     delete process.env.WEBSEARCH_COMMAND;
   }
